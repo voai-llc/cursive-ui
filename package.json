@@ -1,6 +1,6 @@
 {
   "name": "cursive-ui",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "React interfaces that draw themselves: animated components with no dependencies beyond React, by VOAI.",
   "keywords": ["react", "ui", "components", "animation", "toast", "tabs", "otp", "signature-pad", "input", "background"],
   "license": "MIT",

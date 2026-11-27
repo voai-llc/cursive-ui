@@ -14,6 +14,26 @@ export interface CursorSwarmProps extends BackdropProps {
   opacity?: number
   /** Keep the middle free, so that your words stay easy to read. */
   clearCenter?: boolean
+  /**
+   * Something particular to build. Given the picture's size, list its pieces in
+   * the order to make them, containers before what goes inside. The cursors
+   * build it, admire it, clear it and start again. Define it outside your
+   * component, or memoise it.
+   */
+  blueprint?: (size: { width: number; height: number }) => BlueprintPiece[]
+}
+
+export type PieceKind = 'card' | 'button' | 'profile' | 'toggle' | 'chart' | 'field' | 'panel' | 'lines' | 'image'
+
+export interface BlueprintPiece {
+  kind: PieceKind
+  /** Where it goes, in pixels from the top left. */
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Otherwise it takes the colour of the cursor that builds it. */
+  color?: string
 }
 
 const COLORS = ['#4f9dff', '#d77bf2', '#ffbe1a', '#34c759', '#ff7a59', '#2dd4bf']
@@ -21,12 +41,16 @@ const NAMES = ['Mia', 'Omar', 'Lina', 'Sam', 'Noor', 'Alex']
 const BUILD = 0.55 // seconds for a drawn box to become a finished piece
 const LIFE = 3.4 // seconds a finished piece stays
 const SHY = 100 // pixels: how close the mouse may come before they step aside
+const HOLD = 6 // seconds a finished blueprint stays
+const CLEAR = 1.2 // seconds it takes to fade away
 
 type Point = { x: number; y: number }
-type Kind = 'card' | 'button' | 'profile' | 'toggle' | 'chart' | 'field'
+type Loose = 'card' | 'button' | 'profile' | 'toggle' | 'chart' | 'field' // what they make when left to themselves
 type Box = { x: number; y: number; w: number; h: number }
-type Piece = { box: Box; kind: Kind; color: string; age: number; seed: number }
+type Piece = { box: Box; kind: PieceKind; color: string; age: number; seed: number }
 type Worker = {
+  color: string
+  slot: number // which blueprint piece it is making, or -1
   at: Point
   from: Point
   bow: Point // pulls the path into a curve
@@ -39,8 +63,8 @@ type Worker = {
 }
 
 // Width and height of each kind, before scaling to the picture.
-const SIZES: Record<Kind, [number, number]> = { card: [150, 120], button: [116, 38], profile: [150, 48], toggle: [58, 30], chart: [140, 92], field: [168, 40] }
-const KINDS = Object.keys(SIZES) as Kind[]
+const SIZES: Record<Loose, [number, number]> = { card: [150, 120], button: [116, 38], profile: [150, 48], toggle: [58, 30], chart: [140, 92], field: [168, 40] }
+const KINDS = Object.keys(SIZES) as Loose[]
 
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v))
 const between = (a: number, b: number) => a + Math.random() * (b - a)
@@ -72,6 +96,27 @@ function paintPiece(context: CanvasRenderingContext2D, piece: Piece, made: numbe
     context.fill()
   }
   const round = kind === 'button' || kind === 'toggle' ? h / 2 : Math.min(12, h / 3)
+  // Lines of writing stand on their own, with no box around them.
+  if (kind === 'lines') {
+    const rows = Math.max(1, Math.floor((h + 8) / 17))
+    for (let i = 0; i < rows; i += 1) {
+      const length = i === 0 ? 0.62 : 0.55 + 0.45 * Math.abs(Math.sin(seed * 7 + i * 2.3))
+      block(x, y + i * 17, w * length * part(i * (0.6 / rows)), i === 0 ? 9 : 7, 4, '#fff', i === 0 ? 0.7 : 0.3)
+    }
+    context.globalAlpha = 1
+    return
+  }
+  // A container is quieter than the things inside it.
+  if (kind === 'panel') {
+    block(x, y, w, h, round, color, 0.045 * made)
+    context.globalAlpha = strength * 0.38 * made
+    context.strokeStyle = color
+    context.lineWidth = 1.2
+    rounded(context, x, y, w, h, round)
+    context.stroke()
+    context.globalAlpha = 1
+    return
+  }
 
   // Its surface and edge.
   block(x, y, w, h, round, color, 0.1 * made)
@@ -82,7 +127,28 @@ function paintPiece(context: CanvasRenderingContext2D, piece: Piece, made: numbe
   context.stroke()
 
   const pad = Math.max(6, h * 0.1)
-  if (kind === 'card') {
+  if (kind === 'image') {
+    // A sun rises over two hills.
+    context.save()
+    rounded(context, x, y, w, h, round)
+    context.clip()
+    context.globalAlpha = strength * 0.9 * part(0.2)
+    context.fillStyle = '#fff'
+    context.beginPath()
+    context.arc(x + w * 0.74, y + h * (0.62 - 0.32 * part(0.2)), Math.min(w, h) * 0.1, 0, Math.PI * 2)
+    context.fill()
+    context.fillStyle = color
+    for (const [peak, tall, wide, alpha] of [[0.3, 0.58, 0.46, 0.75], [0.68, 0.4, 0.4, 0.45]]) {
+      context.globalAlpha = strength * alpha * part(0.35)
+      context.beginPath()
+      context.moveTo(x + w * (peak - wide), y + h)
+      context.lineTo(x + w * peak, y + h - h * tall * back(part(0.35)))
+      context.lineTo(x + w * (peak + wide), y + h)
+      context.closePath()
+      context.fill()
+    }
+    context.restore()
+  } else if (kind === 'card') {
     const art = h * 0.52
     const shade = context.createLinearGradient(x, y, x + w, y + art)
     shade.addColorStop(0, color)
@@ -136,10 +202,11 @@ function paintPiece(context: CanvasRenderingContext2D, piece: Piece, made: numbe
  * A team of cursors building an interface behind your content. Each glides to a
  * spot, drags out a box, and it becomes a card, a button, a chart or a switch
  * before fading away. They step aside for your mouse, and a click asks the
- * nearest one to build right there.
+ * nearest one to build right there. Give them a `blueprint` and they build that
+ * instead, piece by piece.
  */
 export const CursorSwarm = forwardRef<HTMLDivElement, CursorSwarmProps>(function CursorSwarm(
-  { count = 5, colors = COLORS, names = NAMES, speed = 1, opacity = 0.8, clearCenter = true, ...rest },
+  { count = 5, colors = COLORS, names = NAMES, speed = 1, opacity = 0.8, clearCenter = true, blueprint, ...rest },
   ref,
 ) {
   // Compared by value, so a new array with the same words changes nothing.
@@ -153,6 +220,12 @@ export const CursorSwarm = forwardRef<HTMLDivElement, CursorSwarmProps>(function
     let pieces: Piece[] = []
     let ripples: (Point & { age: number; color: string })[] = []
     let turn = 0
+    // The blueprint being worked on, and how far along it is.
+    let sheet: BlueprintPiece[] = []
+    let made: (Piece | null)[] = []
+    let sheetSize = ''
+    let next = 0
+    let held = 0
 
     return ({ context, width, height, time, passed, pointer, clicks, still }) => {
       const narrow = width < 520
@@ -182,30 +255,84 @@ export const CursorSwarm = forwardRef<HTMLDivElement, CursorSwarmProps>(function
         return { box, kind, color, age: 0, seed: Math.random() }
       }
       const send = (worker: Worker, here?: Point) => {
-        worker.piece = plan(worker.piece.color, here)
+        worker.slot = -1
+        worker.piece = plan(worker.color, here)
         worker.from = worker.at
         worker.bow = { x: between(-90, 90), y: between(-70, 70) }
         worker.phase = 'travel'
         worker.t = 0
         worker.length = here ? 0.42 : between(0.75, 1.35)
       }
+      // The next piece on the blueprint, or a look over what is already there.
+      const assign = (worker: Worker) => {
+        worker.slot = next < sheet.length ? next++ : -1
+        const spec = worker.slot >= 0 ? sheet[worker.slot] : sheet[Math.floor(Math.random() * sheet.length)]
+        const box = spec ? { x: spec.x, y: spec.y, w: spec.w, h: spec.h } : { x: width / 2, y: height / 2, w: 0, h: 0 }
+        // Looking over: it goes to a spot on a finished piece and taps it.
+        if (worker.slot < 0) Object.assign(box, { x: box.x + box.w * between(0.2, 0.9), y: box.y + box.h * between(0.3, 0.9), w: 0, h: 0 })
+        worker.piece = { box, kind: spec?.kind || 'card', color: spec?.color || worker.color, age: 0, seed: ((worker.slot + 1) * 0.37) % 1 }
+        worker.from = worker.at
+        worker.bow = { x: between(-40, 40), y: between(-30, 30) }
+        worker.phase = 'travel'
+        worker.t = 0
+        worker.length = worker.slot >= 0 ? between(0.45, 0.75) : between(1, 1.8)
+      }
+      const restart = () => {
+        made = sheet.map(() => null)
+        next = 0
+        held = 0
+        workers.forEach(assign)
+      }
+      const go = (worker: Worker) => (blueprint ? assign(worker) : send(worker))
 
       while (workers.length < count) {
         const color = shades[workers.length % shades.length]
         const at = { x: between(0, width), y: between(0, height) }
-        const worker: Worker = { at, from: at, bow: { x: 0, y: 0 }, piece: { box: { x: 0, y: 0, w: 0, h: 0 }, kind: 'card', color, age: 0, seed: 0 }, phase: 'travel', t: 0, length: 1, nudge: { x: 0, y: 0 }, lean: 0 }
-        send(worker)
-        // They start at different moments, so they never move as one.
-        worker.t = -workers.length * 0.35
+        const worker: Worker = { color, slot: -1, at, from: at, bow: { x: 0, y: 0 }, piece: { box: { x: 0, y: 0, w: 0, h: 0 }, kind: 'card', color, age: 0, seed: 0 }, phase: 'travel', t: 0, length: 1, nudge: { x: 0, y: 0 }, lean: 0 }
+        if (!blueprint) {
+          send(worker)
+          // They start at different moments, so they never move as one.
+          worker.t = -workers.length * 0.35
+        }
         workers.push(worker)
+      }
+
+      // A new size means a new layout, built from the beginning.
+      if (blueprint && sheetSize !== `${width}x${height}`) {
+        sheetSize = `${width}x${height}`
+        sheet = blueprint({ width, height })
+        restart()
+        workers.forEach((worker, index) => { worker.t = -index * 0.3 })
+      }
+      let showing = 1
+      if (blueprint && sheet.length) {
+        if (made.every(Boolean)) {
+          held += step
+          showing = clamp(1 - (held - HOLD) / CLEAR, 0, 1)
+          if (showing <= 0) {
+            restart()
+            showing = 1
+          }
+        }
+        // Painted in blueprint order, so containers stay underneath.
+        made.forEach((piece, index) => {
+          if (still) {
+            const spec = sheet[index]
+            paintPiece(context, { box: spec, kind: spec.kind, color: spec.color || shades[index % shades.length], age: BUILD, seed: ((index + 1) * 0.37) % 1 }, 1, opacity, 0)
+          } else if (piece) {
+            piece.age += step
+            paintPiece(context, piece, clamp(piece.age / BUILD, 0, 1), opacity * showing, time)
+          }
+        })
       }
 
       if (!still) {
         for (const click of clicks) {
           const distance = (worker: Worker) => Math.hypot(worker.at.x - click.x, worker.at.y - click.y)
           const nearest = [...workers].sort((a, b) => distance(a) - distance(b))[0]
-          if (nearest) send(nearest, click)
-          ripples.push({ ...click, age: 0, color: nearest?.piece.color || shades[0] })
+          // With a blueprint they keep to the plan; the click only ripples.
+          if (nearest && !blueprint) send(nearest, click)
+          ripples.push({ ...click, age: 0, color: nearest?.color || shades[0] })
         }
       }
 
@@ -233,12 +360,14 @@ export const CursorSwarm = forwardRef<HTMLDivElement, CursorSwarmProps>(function
       }
 
       workers.forEach((worker, index) => {
-        const { color, box } = worker.piece
+        const { box } = worker.piece
+        const { color } = worker
         let pressed = 0
 
         if (still) {
-          worker.at = { x: box.x + box.w, y: box.y + box.h }
-          paintPiece(context, worker.piece, 1, opacity, 0)
+          const spec = blueprint ? sheet[(index * 3 + 1) % Math.max(1, sheet.length)] : undefined
+          worker.at = spec ? { x: spec.x + spec.w, y: spec.y + spec.h } : { x: box.x + box.w, y: box.y + box.h }
+          if (!blueprint) paintPiece(context, worker.piece, 1, opacity, 0)
         } else {
           worker.t += step
           const done = clamp(worker.t / worker.length, 0, 1)
@@ -256,7 +385,10 @@ export const CursorSwarm = forwardRef<HTMLDivElement, CursorSwarmProps>(function
             }
           } else if (worker.phase === 'press') {
             pressed = Math.sin(done * Math.PI)
-            if (done >= 1) Object.assign(worker, { phase: 'draw', t: 0, length: between(0.6, 0.95) })
+            if (done >= 1) {
+              if (blueprint && worker.slot < 0) assign(worker)
+              else Object.assign(worker, { phase: 'draw', t: 0, length: blueprint ? between(0.45, 0.7) : between(0.6, 0.95) })
+            }
           } else {
             const p = ease(done)
             const w = box.w * p
@@ -290,8 +422,9 @@ export const CursorSwarm = forwardRef<HTMLDivElement, CursorSwarmProps>(function
             context.fillText(label, box.x + w / 2 - wide / 2 + 5, box.y - 12)
             context.globalAlpha = 1
             if (done >= 1) {
-              pieces.push({ ...worker.piece, age: 0 })
-              send(worker)
+              if (blueprint) made[worker.slot] = { ...worker.piece, age: 0 }
+              else pieces.push({ ...worker.piece, age: 0 })
+              go(worker)
             }
           }
           const sway = clamp((worker.at.x - before) / Math.max(passed, 0.001) / 1600, -0.35, 0.35)
@@ -350,7 +483,7 @@ export const CursorSwarm = forwardRef<HTMLDivElement, CursorSwarmProps>(function
         }
       })
     }
-  }, [count, palette, people, speed, opacity, clearCenter])
+  }, [count, palette, people, speed, opacity, clearCenter, blueprint])
 
   return <Backdrop ref={ref} painter={painter} {...rest} />
 })

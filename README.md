@@ -433,6 +433,25 @@ Click or tap to send a wave across the grid.
 | `opacity` | `0.8` | How strongly their work shows |
 | `clearCenter` | `true` | Keeps the middle free for your words |
 
+### Building something in particular
+
+Give `CursorSwarm` a `blueprint` and the cursors build it piece by piece, hold
+it, clear it and start again. List containers before what goes inside them.
+
+```jsx
+const page = ({ width }) => [
+  { kind: 'panel', x: 24, y: 24, w: width - 48, h: 56 },
+  { kind: 'profile', x: 34, y: 32, w: 150, h: 40 },
+  { kind: 'button', x: width - 150, y: 32, w: 116, h: 40 },
+  { kind: 'image', x: 24, y: 100, w: 260, h: 150 },
+]
+
+<CursorSwarm blueprint={page} style={{ minHeight: 400 }} />
+```
+
+Kinds: `panel`, `profile`, `button`, `field`, `toggle`, `chart`, `card`, `image`
+and `lines`. Define the function outside your component, or memoise it.
+
 Click or tap to ask the nearest cursor to build there.
 
 Both accept other `div` props, and `ref` gives the element.

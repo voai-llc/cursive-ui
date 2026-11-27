@@ -5,6 +5,9 @@
   "keywords": ["react", "ui", "components", "animation", "toast", "tabs", "otp", "signature-pad", "input", "background"],
   "license": "MIT",
   "author": "VOAI",
+  "contributors": [
+    "YYHomr (https://github.com/YYHomr)"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/voai-llc/cursive-ui.git"

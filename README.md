@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://api.voai.us/images/IMG-d46125ee7d7dfe4f36b507da4cb06a27" alt="Cursive" width="420">
+</p>
+
 # Cursive UI
 
 React interfaces that draw themselves, by VOAI.

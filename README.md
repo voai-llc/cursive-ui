@@ -27,6 +27,7 @@ other dependencies.
 | [OtpField](#otpfield) | One-time code boxes |
 | [Toaster](#toaster) | Short messages that stack |
 | [Tabs](#tabs) | Tabs and segmented controls |
+| [WheelNav](#wheelnav) | Navigation that spins like a wheel |
 | [BlobFace](#blobface) | Two cute eyes in a square |
 | [SignaturePad](#signaturepad) | A pad to sign on |
 | [SketchGrid and CursorSwarm](#backgrounds) | Animated backgrounds |
@@ -329,6 +330,41 @@ import { Tabs } from 'cursive-ui'
 
 Restyle with `--cursive-surface`, `--cursive-ink`, `--cursive-muted` and
 `--cursive-edge`.
+
+## WheelNav
+
+Navigation as a wheel: the current item in the middle with one on each side.
+Point at it and a glass pill opens to show more.
+
+```jsx
+import { WheelNav } from 'cursive-ui'
+
+<WheelNav aria-label="Main" value="docs" items={[
+  { id: 'home', label: 'Home', href: '/' },
+  { id: 'docs', label: 'Docs', href: '/docs' },
+  { id: 'blog', label: 'Blog', href: '/blog' },
+  { id: 'about', label: 'About', href: '/about' },
+]} />
+```
+
+- Scroll over it or swipe it: it glides freely, further the harder you go, and
+  comes to rest on an item. The page does not scroll.
+- Click an item to choose it. The arrow keys move along, and Escape closes it.
+- Items with `href` are links; without it they are buttons.
+- It is as wide as three places and opens over its neighbours, so nothing moves.
+  To centre it in a header, position it with your own class.
+- It is made for dark backgrounds. Use three items or more; five or more fill it.
+
+| Prop | Type | Default | |
+|---|---|---|---|
+| `items` | `{ id, label, icon?, href?, target?, rel? }[]` | required | |
+| `value`, `defaultValue` | id | first | The item that rests in the middle |
+| `onChange` | `(id, event) => void` | | Call `event.preventDefault()` to route a link yourself |
+| `itemWidth` | number (px) | `80` to `102` | Width of one place |
+| `color` | CSS colour | faint white | Behind the middle place |
+
+Restyle with `--cursive-slot`, `--cursive-surface`, `--cursive-ink`,
+`--cursive-edge` and `--cursive-line`. Other `nav` props are passed on.
 
 ## BlobFace
 
